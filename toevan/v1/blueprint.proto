@@ -7,6 +7,7 @@ option go_package = "github.com/toevan/api-server/gen/toevan/v1;toevanv1";
 import "google/protobuf/timestamp.proto";
 import "toevan/v1/policy.proto";
 import "toevan/v1/tagging.proto";
+import "toevan/v1/types.proto";
 
 // ============================================
 // BlueprintService — CRUD, Marketplace, Reviews, Purchases
@@ -130,6 +131,7 @@ message BlueprintRule {
   string severity = 9;       // "CRITICAL", "ERROR", "WARNING", "INFO"
   string params_json = 10;   // JSON-encoded rule parameters
   string controls_json = 11; // JSON-encoded compliance control mappings
+  RuleExplanation explanation = 12; // the Rules tab's structured explanation, examples included
 }
 
 // Blueprint scope: project or repo

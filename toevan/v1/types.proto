@@ -167,3 +167,52 @@ enum FixOrigin {
   FIX_ORIGIN_EVALUATOR = 2;    // the evaluation wrote the fix by a rule of its own
   FIX_ORIGIN_MODEL = 3;        // a model wrote the fix
 }
+
+// A rule's explanation as its blueprint states it: the one shape every surface that shows a rule draws (the PR Gate
+// card, Deep Check, the canvas detail, the blueprint's Rules tab). Text is plain; a run between two backticks is code.
+message RuleExplanation {
+  RuleRef ref = 1;                       // the blueprint row and the rule (or contract entry) id
+  string name = 2;                       // the rule's name, the card's title; empty only when the blueprint names none
+  string rule_type = 3;                  // the rule family (constraint type), drawn as a chip
+  string what = 4;                       // what the rule enforces (the rule's description)
+  string why = 5;                        // empty when form is DESCRIPTION_ONLY
+  repeated string how_to_fix = 6;
+  repeated string checks = 7;
+  repeated string does_not_check = 8;
+  string docs_url = 9;                   // https only (resolved); empty: no link
+  repeated RuleExample examples = 10;    // at most 8, author order
+  RuleExplanationForm form = 11;
+  string locale = 12;                    // BCP-47 tag of the text served; "en" until translations exist
+}
+
+// The blueprint row and the rule a RuleExplanation belongs to.
+message RuleRef {
+  string blueprint_id = 1;
+  string rule_id = 2;
+}
+
+// One example of a rule, of either kind (MatchedExample in build.proto stays the example the engine bound to one
+// violation).
+message RuleExample {
+  string id = 1;
+  RuleExampleKind kind = 2;
+  string language = 3;
+  string title = 4;
+  string rationale = 5;
+  string bad = 6;
+  string good = 7;
+  repeated string fix_steps = 8;
+}
+
+enum RuleExampleKind {
+  RULE_EXAMPLE_KIND_UNSPECIFIED = 0;
+  RULE_EXAMPLE_KIND_VIOLATION = 1;
+  RULE_EXAMPLE_KIND_EXCEPTION = 2;
+}
+
+// Typed, so a client never infers "unstructured" from empty fields. UNSPECIFIED: a server that does not send it.
+enum RuleExplanationForm {
+  RULE_EXPLANATION_FORM_UNSPECIFIED = 0;
+  RULE_EXPLANATION_FORM_STRUCTURED = 1;        // why, how_to_fix and checks are the author's
+  RULE_EXPLANATION_FORM_DESCRIPTION_ONLY = 2;  // the rule states a description and nothing more
+}

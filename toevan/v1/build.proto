@@ -1337,6 +1337,8 @@ message GetViolationDetailReply {
   // show VALIDATED "AI-written, not verified", and an UNSPECIFIED or UNKNOWN one "origin not recorded"; it never shows either as
   // verified. Meaningless when change_set is unset.
   FixOrigin change_set_origin = 43;
+  // The rule's structured explanation, for the detail sheet.
+  RuleExplanation rule_explanation = 44;
 
   // display_line_note is optional human-readable precision context
   // for the (file_path, line) display coordinate above. Hydrated
@@ -1821,6 +1823,8 @@ message ViolationDetailHeader {
   bool secret_masked = 21;
   bool secret_span_recorded = 22;
   bool can_reveal_secret = 23;
+  // The rule's structured explanation, in the first frame before any AI work.
+  RuleExplanation rule_explanation = 24;
 }
 
 // ValidationStatusEntry pairs one violation_id with its
