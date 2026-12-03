@@ -690,6 +690,8 @@ message GetPullRequestResponse {
   repeated ApprovalCheckResult approval_results = 4;
   // Whether approval_results could be read; NOT_ENABLED and UNAVAILABLE are not "approved".
   ApprovalResultState approval_state = 5;
+  // One per distinct (blueprint, rule) of deep_check_findings.
+  repeated RuleExplanation rule_explanations = 6;
 }
 
 enum DeepCheckFindingsState {
@@ -881,10 +883,15 @@ message ListViolationsRequest {
 message ListViolationsResponse {
   repeated EnrichedViolation violations = 1;
   int32 total = 2;
+  // One per distinct (blueprint, rule) of the page; a violation joins it by the pair it carries.
+  repeated RuleExplanation rule_explanations = 3;
 }
 
 message GetViolationRequest { string violation_id = 1; }
-message GetViolationResponse { EnrichedViolation violation = 1; }
+message GetViolationResponse {
+  EnrichedViolation violation = 1;
+  RuleExplanation rule_explanation = 2;
+}
 
 message GetPRGateConfigRequest { string org_id = 1; }
 message GetPRGateConfigResponse { PRGateConfig config = 1; }
