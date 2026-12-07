@@ -1051,6 +1051,8 @@ message GetViolationDetailReply {
   // resolution. Lets the client distinguish "AI claims to fix this"
   // (suggested_fix non-empty) from "the constraint engine confirms
   // this fix resolves the rule" (status = RESOLVED).
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   map<string, FixValidationStatus> validation_status = 16;
 
   // deterministically_validated is true when at least one rule in
@@ -1060,6 +1062,8 @@ message GetViolationDetailReply {
   // — the suggested_fix is then AI-only with no deterministic
   // backstop. Clients render an "AI-suggested, requires re-index to
   // verify" indicator in that case.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   bool deterministically_validated = 17;
 
   // fix_scope conveys how broad the suggested change is, derived
@@ -1079,6 +1083,8 @@ message GetViolationDetailReply {
   // Empty when no validation ran (no fix generated, file fetch
   // failed). Lets the client render an honest "what we checked"
   // explainer instead of leaving users to interpret a status map.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   string validation_context = 20 [(toevan.v1.flagged_text) = true];
 
   // resolves_names is the human-readable rule-name lookup keyed by
@@ -1126,6 +1132,8 @@ message GetViolationDetailReply {
   // doesn't have to re-implement the routing rule. The map stays on
   // the wire for clients that want the per-rule breakdown (e.g.,
   // listing which rules INTRODUCED).
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   ValidationOutcome validation_outcome = 22;
 
   // fix_status surfaces whether an Apply Fix dispatch is
@@ -1339,6 +1347,10 @@ message GetViolationDetailReply {
   FixOrigin change_set_origin = 43;
   // The rule's structured explanation, for the detail sheet.
   RuleExplanation rule_explanation = 44;
+  // The server's one verdict on the change set above and each check behind it. Unset when there is
+  // no change set. validation_status, deterministically_validated, validation_context and
+  // validation_outcome are derived from it for older clients.
+  FixVerification fix_verification = 45;
 
   // display_line_note is optional human-readable precision context
   // for the (file_path, line) display coordinate above. Hydrated
@@ -1848,6 +1860,8 @@ message ViolationDetailFooter {
   int32 estimated_fix_minutes = 1;
   float confidence = 2;
   repeated string resolves = 3;
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   bool deterministically_validated = 4;
   FixScope fix_scope = 5;
   // validation_context mirrors [GetViolationDetailReply.validation_context]
@@ -1855,6 +1869,8 @@ message ViolationDetailFooter {
   // checked vs skipped. Streamed in the FOOTER (after all per-rule
   // VALIDATION entries) so the client renders the badges first then
   // the contextual explainer.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   string validation_context = 6 [(toevan.v1.flagged_text) = true];
   // resolves_names mirrors [GetViolationDetailReply.resolves_names]
   // — human-readable rule names keyed by violation_id. Streamed in
@@ -1875,6 +1891,8 @@ message ViolationDetailFooter {
   // re-implementing the derivation rule from per-rule VALIDATION
   // events. See the field godoc on the unary reply for the full
   // routing contract.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   ValidationOutcome validation_outcome = 9;
 
   // change_set_decline_reason mirrors
@@ -1926,6 +1944,9 @@ message ViolationDetailFooter {
 
   // change_set_origin mirrors [GetViolationDetailReply.change_set_origin].
   FixOrigin change_set_origin = 18;
+
+  // fix_verification mirrors [GetViolationDetailReply.fix_verification].
+  FixVerification fix_verification = 19;
 }
 
 // ViolationDetailError is the stream-level failure shape. Emitted
@@ -2206,20 +2227,114 @@ enum ViolationFixStatus {
 
 enum ValidationOutcome {
   VALIDATION_OUTCOME_UNSPECIFIED = 0;
-  // At least one rule was deterministically checked and resolved by
-  // the fix; no rule was UNRESOLVED or INTRODUCED. Render the green
-  // "validated" chip.
+  // fix_verification's verdict is VERIFIED: every check of the preview ran
+  // and passed. Render the green "validated" chip.
   VALIDATION_OUTCOME_VALIDATED = 1;
-  // At least one rule fired post-fix (UNRESOLVED) or wasn't firing
-  // before but fires now (INTRODUCED). Render the red "failed
+  // A check of fix_verification FAILED. Render the red "failed
   // validation" chip + "Try a different fix" CTA.
   VALIDATION_OUTCOME_FAILED = 2;
-  // Every rule in scope is graph-based or otherwise non-file-
-  // validatable (NOT_VALIDATABLE) — no positive evidence and no
-  // negative evidence either. Render the yellow "could not be auto-
-  // validated" chip and DO NOT surface the "Try a different fix"
-  // CTA: a re-roll has no signal to improve against.
+  // fix_verification is NOT_VERIFIED and no check FAILED: a check did
+  // not run, so there is no positive evidence and no negative evidence
+  // either. Render the yellow "could not be auto-validated" chip and DO
+  // NOT surface the "Try a different fix" CTA: a re-roll has no signal
+  // to improve against.
   VALIDATION_OUTCOME_COULD_NOT_VALIDATE = 3;
+}
+
+// FixVerification is the server's one verdict on a suggested fix: what was checked before the fix is
+// applied, and what each check found. The verdict is VERIFIED only when every check of the preview ran
+// and passed (the rule re-run and the caller coverage); otherwise it is NOT_VERIFIED, and each check
+// that did not pass names why. VERIFIED means the finding is gone, no rule that ran reports a new
+// finding and every caller of a changed declaration is updated. It never means the changed behaviour
+// is right: a fix can pass every check and still be wrong. The client renders it and infers nothing.
+message FixVerification {
+  FixVerdict verdict = 1;
+  // Every check of the fix, in a fixed order: the rule re-run, the caller coverage, then the build.
+  // The build is the apply step's check: it is listed NOT_RUN with BUILD_RUNS_AT_APPLY and is not
+  // part of the verdict.
+  repeated FixCheck checks = 2;
+}
+
+enum FixVerdict {
+  // No fix, or a server that does not verify fixes.
+  FIX_VERDICT_UNSPECIFIED = 0;
+  // Every check of the preview ran and passed.
+  FIX_VERDICT_VERIFIED = 1;
+  // A check of the preview failed or did not run; its reason says which and why.
+  FIX_VERDICT_NOT_VERIFIED = 2;
+}
+
+// FixCheck is one check of a fix and its outcome.
+message FixCheck {
+  FixCheckKind kind = 1;
+  FixCheckOutcome outcome = 2;
+  // Why the check FAILED or did NOT_RUN, or what a PASSED check rests on when it is not a re-run
+  // (NO_DECLARATION_CHANGED, CALLERS_UPDATED). UNSPECIFIED on a PASSED rule re-run.
+  FixCheckReason reason = 3;
+}
+
+enum FixCheckKind {
+  FIX_CHECK_KIND_UNSPECIFIED = 0;
+  // The fix is applied in memory to the code at the finding's commit, by the same engine Apply Fix
+  // uses, and the rules the repository adopted run again over the changed files: the finding is gone
+  // and no rule that ran reports a finding that was not there before.
+  FIX_CHECK_KIND_RULE_RERUN = 1;
+  // Every caller of a declaration the fix renames, moves or removes is updated by the fix.
+  FIX_CHECK_KIND_CALLER_COVERAGE = 2;
+  // The project builds with the fix. It runs when the fix is applied, never in the preview.
+  FIX_CHECK_KIND_BUILD = 3;
+}
+
+enum FixCheckOutcome {
+  FIX_CHECK_OUTCOME_UNSPECIFIED = 0;
+  FIX_CHECK_OUTCOME_PASSED = 1;
+  FIX_CHECK_OUTCOME_FAILED = 2;
+  FIX_CHECK_OUTCOME_NOT_RUN = 3;
+}
+
+// FixCheckReason is the closed vocabulary of why a check failed or did not run.
+enum FixCheckReason {
+  FIX_CHECK_REASON_UNSPECIFIED = 0;
+  // Rule re-run, FAILED: the finding is still reported with the fix applied.
+  FIX_CHECK_REASON_FINDING_REMAINS = 1;
+  // Rule re-run, FAILED: a rule reports a finding that was not there before the fix.
+  FIX_CHECK_REASON_NEW_FINDING = 2;
+  // Rule re-run, FAILED: the change does not apply to the code at the finding's commit.
+  FIX_CHECK_REASON_CHANGE_DOES_NOT_APPLY = 3;
+  // Rule re-run, FAILED: a changed file has more syntax errors with the fix than without it.
+  FIX_CHECK_REASON_CHANGED_FILE_DOES_NOT_PARSE = 4;
+  // Rule re-run, FAILED: the change edits no file the finding's rule reads, so the finding stays.
+  FIX_CHECK_REASON_CHANGE_DOES_NOT_REACH_FINDING = 5;
+  // Rule re-run, NOT_RUN: the finding's rule is judged over the indexed graph of the whole
+  // repository, which a change reaches only once it is merged and indexed.
+  FIX_CHECK_REASON_RULE_READS_WHOLE_GRAPH = 6;
+  // Rule re-run, NOT_RUN: the finding's rule reads import and call edges, and they could not be
+  // rebuilt for the changed file.
+  FIX_CHECK_REASON_IMPORT_EDGES_UNAVAILABLE = 7;
+  // Rule re-run, NOT_RUN: the fix moves, merges or renames code, which the apply step carries out;
+  // it is not applied in memory.
+  FIX_CHECK_REASON_STRUCTURAL_CHANGE = 8;
+  // Rule re-run, NOT_RUN: a rule did not run, or ran without its data, so nothing is known.
+  FIX_CHECK_REASON_EVALUATION_INCOMPLETE = 9;
+  // Rule re-run, NOT_RUN: the code at the finding's commit could not be read.
+  FIX_CHECK_REASON_CODE_NOT_READ = 10;
+  // Rule re-run, NOT_RUN: the finding does not record the adoption or the commit it was judged under.
+  FIX_CHECK_REASON_JUDGEMENT_NOT_RECORDED = 11;
+  // Rule re-run, NOT_RUN: this server has no rule re-run wired.
+  FIX_CHECK_REASON_RERUN_UNAVAILABLE = 12;
+  // Caller coverage, PASSED: the fix renames, moves or removes no declaration.
+  FIX_CHECK_REASON_NO_DECLARATION_CHANGED = 13;
+  // Caller coverage, PASSED: the fix's own enumeration of callers found every one updated.
+  FIX_CHECK_REASON_CALLERS_UPDATED = 14;
+  // Caller coverage, FAILED: a caller of a changed declaration is not updated by the fix.
+  FIX_CHECK_REASON_CALLERS_NOT_UPDATED = 15;
+  // Caller coverage, NOT_RUN: a declaration changes and its callers were not enumerated.
+  FIX_CHECK_REASON_CALLERS_NOT_ENUMERATED = 16;
+  // Caller coverage, NOT_RUN: the declarations of a changed file could not be read (a language the
+  // parser does not read, or a parse that did not finish).
+  FIX_CHECK_REASON_DECLARATIONS_NOT_READ = 17;
+  // Build, NOT_RUN: the build runs when you apply the fix.
+  FIX_CHECK_REASON_BUILD_RUNS_AT_APPLY = 18;
 }
 
 // FixScope conveys the breadth of an AI-generated suggested fix so the
