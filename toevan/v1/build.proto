@@ -2318,7 +2318,8 @@ enum FixCheckReason {
   FIX_CHECK_REASON_EVALUATION_INCOMPLETE = 9;
   // Rule re-run, NOT_RUN: the code at the finding's commit could not be read.
   FIX_CHECK_REASON_CODE_NOT_READ = 10;
-  // Rule re-run, NOT_RUN: the finding does not record the adoption or the commit it was judged under.
+  // Rule re-run, NOT_RUN: the finding does not record the adoption or the commit it was judged under,
+  // or the repository no longer holds that adoption.
   FIX_CHECK_REASON_JUDGEMENT_NOT_RECORDED = 11;
   // Rule re-run, NOT_RUN: this server has no rule re-run wired.
   FIX_CHECK_REASON_RERUN_UNAVAILABLE = 12;
@@ -2335,6 +2336,12 @@ enum FixCheckReason {
   FIX_CHECK_REASON_DECLARATIONS_NOT_READ = 17;
   // Build, NOT_RUN: the build runs when you apply the fix.
   FIX_CHECK_REASON_BUILD_RUNS_AT_APPLY = 18;
+  // Rule re-run, NOT_RUN: the fix creates a file, and the rules read only the files that exist at the
+  // finding's commit, so what they would say of the new file is not known.
+  FIX_CHECK_REASON_NEW_FILE_NOT_JUDGED = 19;
+  // Rule re-run, NOT_RUN: the rules run again over the code at the finding's commit, without the fix,
+  // do not report the finding, so there is nothing to compare the fix against.
+  FIX_CHECK_REASON_FINDING_NOT_REPRODUCED = 20;
 }
 
 // FixScope conveys the breadth of an AI-generated suggested fix so the
