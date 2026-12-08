@@ -6,6 +6,7 @@ option go_package = "github.com/toevan/api-server/gen/toevan/v1;toevanv1";
 
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/struct.proto";
+import "toevan/v1/fix_check.proto";
 import "toevan/v1/types.proto";
 
 // ============================================
@@ -345,6 +346,15 @@ message AgentProgressUpdate {
   // the terminal failure frame. A client words it itself, in the viewer's language and time zone, and shows it instead of
   // `message`. Unset on every other frame.
   TypedFailure typed_failure = 16;
+
+  // The build the apply step ran on the fixed code before any pull request opened, one BUILD check per
+  // project the fix changes (FixCheck.project names it), in the vocabulary of the preview's
+  // FixVerification. Set on the terminal frame of an Apply Fix run of a suggested fix, success or
+  // failure: PASSED, FAILED with BUILD_ERRORS_INTRODUCED (the run then fails with
+  // REFACTOR_BLAST_RADIUS and BUILD_VALIDATE_BLOCKED, and no pull request opens), or NOT_RUN with the
+  // reason the build did not run (a fix whose build did not run is applied, never shown as built).
+  // Empty on every other frame, from runners that run no build, and from older servers.
+  repeated FixCheck build_checks = 17;
 }
 
 // ApplyFixViolationOutcome reports whether one violation in an Apply Fix

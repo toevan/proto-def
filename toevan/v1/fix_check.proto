@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package toevan.v1;
+
+option go_package = "github.com/toevan/api-server/gen/toevan/v1;toevanv1";
+
+// The checks of a fix, in their own file so that both the suggested fix (build.proto, the preview's
+// FixVerification) and the apply run (agent.proto, AgentProgressUpdate.build_checks) speak one
+// vocabulary: the preview says whether a build will run when the fix is applied, and the apply run says
+// what that build found.
+
+// FixCheck is one check of a fix and its outcome.
+message FixCheck {
+  FixCheckKind kind = 1;
+  FixCheckOutcome outcome = 2;
+  // Why the check FAILED or did NOT_RUN, or what a PASSED check rests on when it is not a re-run
+  // (NO_DECLARATION_CHANGED, CALLERS_UPDATED). UNSPECIFIED on a PASSED rule re-run and a PASSED build.
+  FixCheckReason reason = 3;
+  // BUILD only: the language whose build this is, as the build names it ("go", "dart", "typescript",
+  // "javascript", "python", "java", "shell"). Empty when no language was found for the changed file, and
+  // on every other kind.
+  string language = 4;
+  // BUILD at apply only: the project the build ran in, as the directory of its manifest relative to the
+  // repository root ("" for the root, "apps/web"). One BUILD check is reported per project the fix
+  // changes. Empty in the preview and on every other kind.
+  string project = 5;
+}
+
+enum FixCheckKind {
+  FIX_CHECK_KIND_UNSPECIFIED = 0;
+  // The fix is applied in memory to the code at the finding's commit, by the same engine Apply Fix
+  // uses, and the rules the repository adopted run again over the changed files: the finding is gone
+  // and no rule that ran reports a finding that was not there before.
+  FIX_CHECK_KIND_RULE_RERUN = 1;
+  // Every caller of a declaration the fix renames, moves or removes is updated by the fix.
+  FIX_CHECK_KIND_CALLER_COVERAGE = 2;
+  // The project builds with the fix: no build error that the fix introduced. It runs when the fix is
+  // applied, before any pull request opens, never in the preview.
+  FIX_CHECK_KIND_BUILD = 3;
+}
+
+enum FixCheckOutcome {
+  FIX_CHECK_OUTCOME_UNSPECIFIED = 0;
+  FIX_CHECK_OUTCOME_PASSED = 1;
+  FIX_CHECK_OUTCOME_FAILED = 2;
+  FIX_CHECK_OUTCOME_NOT_RUN = 3;
+}
+
+// FixCheckReason is the closed vocabulary of why a check failed or did not run.
+enum FixCheckReason {
+  FIX_CHECK_REASON_UNSPECIFIED = 0;
+  // Rule re-run, FAILED: the finding is still reported with the fix applied.
+  FIX_CHECK_REASON_FINDING_REMAINS = 1;
+  // Rule re-run, FAILED: a rule reports a finding that was not there before the fix.
+  FIX_CHECK_REASON_NEW_FINDING = 2;
+  // Rule re-run, FAILED: the change does not apply to the code at the finding's commit.
+  FIX_CHECK_REASON_CHANGE_DOES_NOT_APPLY = 3;
+  // Rule re-run, FAILED: a changed file has more syntax errors with the fix than without it.
+  FIX_CHECK_REASON_CHANGED_FILE_DOES_NOT_PARSE = 4;
+  // Rule re-run, FAILED: the change edits no file the finding's rule reads, so the finding stays.
+  FIX_CHECK_REASON_CHANGE_DOES_NOT_REACH_FINDING = 5;
+  // Rule re-run, NOT_RUN: the finding's rule is judged over the indexed graph of the whole
+  // repository, which a change reaches only once it is merged and indexed.
+  FIX_CHECK_REASON_RULE_READS_WHOLE_GRAPH = 6;
+  // Rule re-run, NOT_RUN: the finding's rule reads import and call edges, and they could not be
+  // rebuilt for the changed file.
+  FIX_CHECK_REASON_IMPORT_EDGES_UNAVAILABLE = 7;
+  // Rule re-run, NOT_RUN: the fix moves, merges or renames code, which the apply step carries out;
+  // it is not applied in memory.
+  FIX_CHECK_REASON_STRUCTURAL_CHANGE = 8;
+  // Rule re-run, NOT_RUN: a rule did not run, or ran without its data, so nothing is known.
+  FIX_CHECK_REASON_EVALUATION_INCOMPLETE = 9;
+  // Rule re-run, NOT_RUN: the code at the finding's commit could not be read.
+  FIX_CHECK_REASON_CODE_NOT_READ = 10;
+  // Rule re-run, NOT_RUN: the finding does not record the adoption or the commit it was judged under,
+  // or the repository no longer holds that adoption.
+  FIX_CHECK_REASON_JUDGEMENT_NOT_RECORDED = 11;
+  // Rule re-run, NOT_RUN: this server has no rule re-run wired.
+  FIX_CHECK_REASON_RERUN_UNAVAILABLE = 12;
+  // Caller coverage, PASSED: the fix renames, moves or removes no declaration.
+  FIX_CHECK_REASON_NO_DECLARATION_CHANGED = 13;
+  // Caller coverage, PASSED: the fix's own enumeration of callers found every one updated.
+  FIX_CHECK_REASON_CALLERS_UPDATED = 14;
+  // Caller coverage, FAILED: a caller of a changed declaration is not updated by the fix.
+  FIX_CHECK_REASON_CALLERS_NOT_UPDATED = 15;
+  // Caller coverage, NOT_RUN: a declaration changes and its callers were not enumerated.
+  FIX_CHECK_REASON_CALLERS_NOT_ENUMERATED = 16;
+  // Caller coverage, NOT_RUN: the declarations of a changed file could not be read (a language the
+  // parser does not read, or a parse that did not finish).
+  FIX_CHECK_REASON_DECLARATIONS_NOT_READ = 17;
+  // Build, NOT_RUN (preview): the build runs when you apply the fix. Set only for a language the apply
+  // step builds; any other language reads NO_BUILD_FOR_LANGUAGE.
+  FIX_CHECK_REASON_BUILD_RUNS_AT_APPLY = 18;
+  // Rule re-run, NOT_RUN: the fix creates a file, and the rules read only the files that exist at the
+  // finding's commit, so what they would say of the new file is not known.
+  FIX_CHECK_REASON_NEW_FILE_NOT_JUDGED = 19;
+  // Rule re-run, NOT_RUN: the rules run again over the code at the finding's commit, without the fix,
+  // do not report the finding, so there is nothing to compare the fix against.
+  FIX_CHECK_REASON_FINDING_NOT_REPRODUCED = 20;
+  // Build, NOT_RUN (preview and apply): no build runs for this language when a fix is applied (a
+  // language with no build command here, or one whose build is off, such as Java until its builds run
+  // in the sandbox). The check's language names it.
+  FIX_CHECK_REASON_NO_BUILD_FOR_LANGUAGE = 21;
+  // Build, NOT_RUN (preview and apply): no project or language was found for the changed file (no
+  // manifest above it and no extension the build knows), so there was nothing to build.
+  FIX_CHECK_REASON_BUILD_PROJECT_NOT_FOUND = 22;
+  // Build, FAILED (apply): the build reports errors that the fix introduced (errors the code already had
+  // before the fix are not counted). The apply opened no pull request.
+  FIX_CHECK_REASON_BUILD_ERRORS_INTRODUCED = 23;
+  // Build, NOT_RUN (apply): the build tool for this language is not installed where fixes are applied.
+  FIX_CHECK_REASON_BUILD_TOOL_MISSING = 24;
+  // Build, NOT_RUN (apply): the repository needs a newer version of its build tool than the one where
+  // fixes are applied (for Go, a go.mod that names a newer Go).
+  FIX_CHECK_REASON_BUILD_TOOL_TOO_OLD = 25;
+  // Build, NOT_RUN (apply): the build ran past its time limit and was stopped.
+  FIX_CHECK_REASON_BUILD_TIMED_OUT = 26;
+  // Build, NOT_RUN (apply): the build tool failed, or reported only configuration or global errors, in a
+  // way that says nothing about the code, so the build was not validated.
+  FIX_CHECK_REASON_BUILD_RESULT_UNREADABLE = 27;
+  // Build, NOT_RUN (preview and apply): this server runs no build when a fix is applied.
+  FIX_CHECK_REASON_BUILD_UNAVAILABLE = 28;
+}
