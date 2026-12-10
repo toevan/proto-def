@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 import "toevan/v1/types.proto";
 import "toevan/v1/agent.proto";
 import "toevan/v1/dashboard.proto";
+import "toevan/v1/fix_check.proto";
 import "toevan/v1/secret_options.proto";
 import "toevan/v1/tagging.proto";
 
@@ -1051,6 +1052,8 @@ message GetViolationDetailReply {
   // resolution. Lets the client distinguish "AI claims to fix this"
   // (suggested_fix non-empty) from "the constraint engine confirms
   // this fix resolves the rule" (status = RESOLVED).
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   map<string, FixValidationStatus> validation_status = 16;
 
   // deterministically_validated is true when at least one rule in
@@ -1060,6 +1063,8 @@ message GetViolationDetailReply {
   // — the suggested_fix is then AI-only with no deterministic
   // backstop. Clients render an "AI-suggested, requires re-index to
   // verify" indicator in that case.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   bool deterministically_validated = 17;
 
   // fix_scope conveys how broad the suggested change is, derived
@@ -1079,6 +1084,8 @@ message GetViolationDetailReply {
   // Empty when no validation ran (no fix generated, file fetch
   // failed). Lets the client render an honest "what we checked"
   // explainer instead of leaving users to interpret a status map.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   string validation_context = 20 [(toevan.v1.flagged_text) = true];
 
   // resolves_names is the human-readable rule-name lookup keyed by
@@ -1126,6 +1133,8 @@ message GetViolationDetailReply {
   // doesn't have to re-implement the routing rule. The map stays on
   // the wire for clients that want the per-rule breakdown (e.g.,
   // listing which rules INTRODUCED).
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   ValidationOutcome validation_outcome = 22;
 
   // fix_status surfaces whether an Apply Fix dispatch is
@@ -1339,6 +1348,10 @@ message GetViolationDetailReply {
   FixOrigin change_set_origin = 43;
   // The rule's structured explanation, for the detail sheet.
   RuleExplanation rule_explanation = 44;
+  // The server's one verdict on the change set above and each check behind it. Unset when there is
+  // no change set. validation_status, deterministically_validated, validation_context and
+  // validation_outcome are derived from it for older clients.
+  FixVerification fix_verification = 45;
 
   // display_line_note is optional human-readable precision context
   // for the (file_path, line) display coordinate above. Hydrated
@@ -1848,6 +1861,8 @@ message ViolationDetailFooter {
   int32 estimated_fix_minutes = 1;
   float confidence = 2;
   repeated string resolves = 3;
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   bool deterministically_validated = 4;
   FixScope fix_scope = 5;
   // validation_context mirrors [GetViolationDetailReply.validation_context]
@@ -1855,6 +1870,8 @@ message ViolationDetailFooter {
   // checked vs skipped. Streamed in the FOOTER (after all per-rule
   // VALIDATION entries) so the client renders the badges first then
   // the contextual explainer.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   string validation_context = 6 [(toevan.v1.flagged_text) = true];
   // resolves_names mirrors [GetViolationDetailReply.resolves_names]
   // — human-readable rule names keyed by violation_id. Streamed in
@@ -1875,6 +1892,8 @@ message ViolationDetailFooter {
   // re-implementing the derivation rule from per-rule VALIDATION
   // events. See the field godoc on the unary reply for the full
   // routing contract.
+  // DEPRECATED: derived from fix_verification for clients that do not read it; removed once the client that
+  // reads fix_verification is on prod.
   ValidationOutcome validation_outcome = 9;
 
   // change_set_decline_reason mirrors
@@ -1926,6 +1945,9 @@ message ViolationDetailFooter {
 
   // change_set_origin mirrors [GetViolationDetailReply.change_set_origin].
   FixOrigin change_set_origin = 18;
+
+  // fix_verification mirrors [GetViolationDetailReply.fix_verification].
+  FixVerification fix_verification = 19;
 }
 
 // ViolationDetailError is the stream-level failure shape. Emitted
@@ -2206,20 +2228,44 @@ enum ViolationFixStatus {
 
 enum ValidationOutcome {
   VALIDATION_OUTCOME_UNSPECIFIED = 0;
-  // At least one rule was deterministically checked and resolved by
-  // the fix; no rule was UNRESOLVED or INTRODUCED. Render the green
-  // "validated" chip.
+  // fix_verification's verdict is VERIFIED: every check of the preview ran
+  // and passed. Render the green "validated" chip.
   VALIDATION_OUTCOME_VALIDATED = 1;
-  // At least one rule fired post-fix (UNRESOLVED) or wasn't firing
-  // before but fires now (INTRODUCED). Render the red "failed
+  // A check of fix_verification FAILED. Render the red "failed
   // validation" chip + "Try a different fix" CTA.
   VALIDATION_OUTCOME_FAILED = 2;
-  // Every rule in scope is graph-based or otherwise non-file-
-  // validatable (NOT_VALIDATABLE) — no positive evidence and no
-  // negative evidence either. Render the yellow "could not be auto-
-  // validated" chip and DO NOT surface the "Try a different fix"
-  // CTA: a re-roll has no signal to improve against.
+  // fix_verification is NOT_VERIFIED and no check FAILED: a check did
+  // not run, so there is no positive evidence and no negative evidence
+  // either. Render the yellow "could not be auto-validated" chip and DO
+  // NOT surface the "Try a different fix" CTA: a re-roll has no signal
+  // to improve against.
   VALIDATION_OUTCOME_COULD_NOT_VALIDATE = 3;
+}
+
+// FixVerification is the server's one verdict on a suggested fix: what was checked before the fix is
+// applied, and what each check found. The verdict is VERIFIED only when every check of the preview ran
+// and passed (the rule re-run and the caller coverage); otherwise it is NOT_VERIFIED, and each check
+// that did not pass names why. VERIFIED means the finding is gone, no rule that ran reports a new
+// finding and every caller of a changed declaration is updated. It never means the changed behaviour
+// is right: a fix can pass every check and still be wrong. The client renders it and infers nothing.
+message FixVerification {
+  FixVerdict verdict = 1;
+  // Every check of the fix, in a fixed order: the rule re-run, the caller coverage, then the build.
+  // The build is the apply step's check: it is listed NOT_RUN and is not part of the verdict. Its
+  // reason says whether a build will run when the fix is applied: BUILD_RUNS_AT_APPLY for a language
+  // the apply step builds, NO_BUILD_FOR_LANGUAGE (with the language) or BUILD_PROJECT_NOT_FOUND
+  // otherwise, BUILD_UNAVAILABLE when this server runs no build at apply. What the apply's build found
+  // is reported by the apply run (AgentProgressUpdate.build_checks).
+  repeated FixCheck checks = 2;
+}
+
+enum FixVerdict {
+  // No fix, or a server that does not verify fixes.
+  FIX_VERDICT_UNSPECIFIED = 0;
+  // Every check of the preview ran and passed.
+  FIX_VERDICT_VERIFIED = 1;
+  // A check of the preview failed or did not run; its reason says which and why.
+  FIX_VERDICT_NOT_VERIFIED = 2;
 }
 
 // FixScope conveys the breadth of an AI-generated suggested fix so the
