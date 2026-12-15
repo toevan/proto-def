@@ -180,12 +180,69 @@ enum ApprovalNotJudgedReason {
   // An approver, or the account a comparison needs, has no class Toevan can state (a deleted GitHub account, a Mannequin):
   // it is never read as a person or as automation, so whether a person approved cannot be said (FU-L2C1-PROTO-BASIS b).
   APPROVAL_NOT_JUDGED_REASON_ACTOR_NOT_CLASSIFIED = 9;
+  // A fact the evaluator needs was not captured when the change was sealed, for a reason no cause above names; the
+  // record states the reason (FU-HM2-PART2 F2).
+  APPROVAL_NOT_JUDGED_REASON_FACTS_NOT_CAPTURED = 10;
+}
+
+// How a scope's base came to be judged (FU-HM2-PART2 F1). environment is always the row the head was judged under.
+enum ApprovalScopeDesignation {
+  // An older server.
+  APPROVAL_SCOPE_DESIGNATION_UNSPECIFIED = 0;
+  // The base is designated for environment: the result is that environment's evidence.
+  APPROVAL_SCOPE_DESIGNATION_DESIGNATED = 1;
+  // The repository's default branch, which no designation names: judged under the production row (PLAN-L2 section 4),
+  // and NOT production evidence. environment is PRODUCTION, the row's.
+  APPROVAL_SCOPE_DESIGNATION_DEFAULT_BRANCH_NOT_DESIGNATED = 2;
 }
 
 message ApprovalScopeRef {
   DesignationEnvironment environment = 1;
   // The base branch, in clear.
   string branch = 2;
+  // Whether the base is designated for environment, or is the default branch judged under its row (FU-HM2-PART2 F1).
+  ApprovalScopeDesignation designation = 3;
+}
+
+// The evaluator's outcome of the whole evaluation or of one requirement (decision 308).
+enum ApprovalOutcome {
+  APPROVAL_OUTCOME_UNSPECIFIED = 0;
+  APPROVAL_OUTCOME_PASS = 1;
+  APPROVAL_OUTCOME_ADVISORY_FINDING = 2;
+  APPROVAL_OUTCOME_BLOCKED = 3;
+  APPROVAL_OUTCOME_RECORD_ONLY = 4;
+  APPROVAL_OUTCOME_NOT_JUDGED = 5;
+}
+
+// One of the evaluator's two requirements, in their fixed order.
+enum ApprovalRequirement {
+  APPROVAL_REQUIREMENT_UNSPECIFIED = 0;
+  APPROVAL_REQUIREMENT_INDEPENDENT_APPROVAL = 1;
+  APPROVAL_REQUIREMENT_HUMAN_APPROVAL = 2;
+}
+
+// What a met requirement rests on (decision 413; FU-L2C1-PROTO-BASIS a). A renderer reads it, never a registry version.
+enum ApprovalBasis {
+  APPROVAL_BASIS_UNSPECIFIED = 0;
+  // Met, counted a person, classed under an agent registry version.
+  APPROVAL_BASIS_REGISTRY = 1;
+  // Met, counted a person, with no agent registry in force: "met by default".
+  APPROVAL_BASIS_NO_REGISTRY = 2;
+  // Not met, not judged, not required, or met without counting a person.
+  APPROVAL_BASIS_NOT_APPLICABLE = 3;
+}
+
+// One requirement's own result (FU-HM2-PART2 F4).
+message ApprovalRequirementResult {
+  ApprovalRequirement requirement = 1;
+  bool required = 2;
+  ApprovalOutcome outcome = 3;
+  // The evaluator's own basis for this requirement, never derived from a registry version.
+  ApprovalBasis basis = 4;
+  // This requirement's own reasons, never the union.
+  repeated ApprovalReasonCode reasons = 5;
+  // Set exactly when outcome is NOT_JUDGED.
+  ApprovalNotJudgedReason not_judged_reason = 6;
 }
 
 // A record-only finding: a code only, never a person.
@@ -212,6 +269,14 @@ message ApprovalCheckItem {
   int64 agent_registry_version = 8;
   int64 owner_registry_version = 9;
   repeated ApprovalFinding findings = 10;
+  // The evaluator's own outcome; conclusion stays what GitHub was told (always NEUTRAL or NOT_JUDGED in M2).
+  ApprovalOutcome outcome = 11;
+  // Exactly two, independent_approval then human_approval; empty when nothing was evaluated (F2).
+  repeated ApprovalRequirementResult requirements = 12;
+  // Findings whose input was not captured: never "not raised".
+  repeated ApprovalReasonCode findings_not_evaluated = 13;
+  // Every cause, in precedence, whenever a requirement reads not judged (also when outcome does not).
+  repeated ApprovalNotJudgedReason not_judged_causes = 14;
 }
 
 // The approval result for ONE scope of ONE head.
@@ -236,10 +301,15 @@ message ApprovalCheckRun {
 enum ApprovalResultState {
   // An older server.
   APPROVAL_RESULT_STATE_UNSPECIFIED = 0;
-  // approval_results is what was computed (empty: the base is no designated scope).
+  // approval_results is what was computed (empty: the base is not designated and is not the default branch, so nothing
+  // was judged).
   APPROVAL_RESULT_STATE_AVAILABLE = 1;
   // The check is not running for this org or installation: NOT "nothing to approve".
   APPROVAL_RESULT_STATE_NOT_ENABLED = 2;
   // The read failed; the list is empty and a client must not read it as "approved".
   APPROVAL_RESULT_STATE_UNAVAILABLE = 3;
+  // The pull request merged and its record is not sealed yet: no result is final. Not "approved".
+  APPROVAL_RESULT_STATE_PENDING = 4;
+  // The pull request merged and its record was refused at its seal (a capture gap): no result will come. Not "approved".
+  APPROVAL_RESULT_STATE_NOT_RECORDED = 5;
 }
