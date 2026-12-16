@@ -272,8 +272,10 @@ message ScopedBlueprintAssignment {
   // ACTIVE or PAUSED on the project and repo reads (a removed adoption is not listed). A paused
   // adoption is listed with is_active=false, is not evaluated and does not gate.
   AdoptionLifecycle lifecycle = 12;
-  // Rules of the adopted blueprint this adoption's org has been offered and not yet accepted. 0 = none.
-  int32 available_rule_count = 14;
+  // 14 (available_rule_count) moved to OrgAdoptedBlueprint.available_rule_count before any release: acceptance is org wide
+  // (decision 209), so the count is the org's, stated once.
+  reserved 14;
+  reserved "available_rule_count";
 }
 
 // One rule the org has been offered and has not yet accepted.
@@ -1014,6 +1016,9 @@ message OrgAdoptedBlueprint {
   google.protobuf.Timestamp first_adopted_at = 6;
   google.protobuf.Timestamp last_adopted_at = 7;
   optional bool any_active = 8;             // at least one ACTIVE adoption stands at this blueprint (false: every standing adoption is paused); absent: the server does not say (an older build), the card's switch is not drawn from a state nobody stated
+  // Rules of this blueprint the org has been offered and has not yet accepted (its open offers; acceptance is org wide,
+  // decision 209). 0 = none. The adopted card's "N rules available" chip, which opens the org's review.
+  int32 available_rule_count = 9;
 }
 
 message OrgAdoptedBlueprintStats {
