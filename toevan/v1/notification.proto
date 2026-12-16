@@ -49,6 +49,9 @@ message NotificationPrefs {
   // Optional: a client that predates it omits the field on save and the stored value is kept (the save otherwise
   // replaces the whole message, so an old client would switch the opt-in off).
   optional bool role_change_email = 3;
+  // Email when a blueprint the org adopted has new rules to accept. Optional for the same reason as
+  // role_change_email: a client that predates it omits the field and the stored value is kept.
+  optional bool blueprint_update_email = 4;
 }
 
 message GetMyNotificationPrefsRequest { string org_id = 1; }

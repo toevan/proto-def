@@ -115,6 +115,10 @@ service BlueprintService {
   // One row per repository (that the caller can access) with a detection no adoption governs.
   rpc ListInferredBlueprints(ListInferredBlueprintsRequest) returns (ListInferredBlueprintsResponse);
   rpc ReinferBlueprint(ReinferBlueprintRequest) returns (ReinferBlueprintResponse);
+  // The org's open rule offers for a blueprint. Readable by org members; can_accept tells the caller's role.
+  rpc GetBlueprintRuleReview(GetBlueprintRuleReviewRequest) returns (GetBlueprintRuleReviewResponse);
+  // Accept offered rules, org wide, all or nothing. Governance roles only. Accept only.
+  rpc AcceptBlueprintRules(AcceptBlueprintRulesRequest) returns (AcceptBlueprintRulesResponse);
 }
 
 // ── Core Blueprint Types ──
@@ -268,6 +272,52 @@ message ScopedBlueprintAssignment {
   // ACTIVE or PAUSED on the project and repo reads (a removed adoption is not listed). A paused
   // adoption is listed with is_active=false, is not evaluated and does not gate.
   AdoptionLifecycle lifecycle = 12;
+  // Rules of the adopted blueprint this adoption's org has been offered and not yet accepted. 0 = none.
+  int32 available_rule_count = 14;
+}
+
+// One rule the org has been offered and has not yet accepted.
+message RuleOffer {
+  string rule_id = 1;
+  string name = 2;
+  string description = 3;
+  // The constraint type, as Rule.rule_type.
+  string family = 4;
+  // As Rule.severity: "CRITICAL", "ERROR", "WARNING" or "INFO".
+  string severity = 5;
+  // True when the rule warns and never blocks a merge in this release.
+  bool advisory = 6;
+}
+
+message GetBlueprintRuleReviewRequest {
+  string org_id = 1;
+  string blueprint_id = 2;
+}
+
+message GetBlueprintRuleReviewResponse {
+  // The org's open offers for the blueprint.
+  repeated RuleOffer offers = 1;
+  // The changelog text of the blueprint version.
+  string changelog = 2;
+  // True when the caller holds a governance role and may accept.
+  bool can_accept = 3;
+  // Projects of the org the offers apply to.
+  int32 project_count = 4;
+}
+
+message AcceptBlueprintRulesRequest {
+  string org_id = 1;
+  string blueprint_id = 2;
+  // Non-empty. Every id must be an open offer of this org for this blueprint, else the whole call is
+  // refused and nothing changes (all or nothing, one transaction). An id already accepted is refused as
+  // not an open offer. Accepting is org wide and accept only: there is no decline.
+  repeated string rule_ids = 3;
+}
+
+message AcceptBlueprintRulesResponse {
+  int32 accepted_rule_count = 1;
+  int32 project_count = 2;
+  int32 repository_count = 3;
 }
 
 // The adoption lifecycle. is_active is true exactly when ACTIVE.
