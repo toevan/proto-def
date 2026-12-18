@@ -103,6 +103,16 @@ message AutomationRegistryVersion {
   bool sealed = 6;
 }
 
+// What a save of a registry entry or owner did. Set on every successful save; UNSPECIFIED is never sent. A removal has no outcome: it
+// writes a new version or is refused.
+enum AutomationSaveOutcome {
+  AUTOMATION_SAVE_OUTCOME_UNSPECIFIED = 0;
+  // The save wrote a new version, recorded, audited and sealed in one transaction. The response's version is the new one.
+  AUTOMATION_SAVE_OUTCOME_CHANGED = 1;
+  // The entry or owner already stood as asked: no version was written, sealed or audited. The response's version is the standing one.
+  AUTOMATION_SAVE_OUTCOME_UNCHANGED = 2;
+}
+
 // Toevan's own compiled, published list of known coding agents (GitHub Bot-type or app identities only).
 message ToevanKnownAgent {
   string name = 1;

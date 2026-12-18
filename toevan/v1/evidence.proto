@@ -219,8 +219,9 @@ service EvidenceService {
   // grant and an API key are refused. Another org's rows are never read.
   rpc ListAutomationRegistry(ListAutomationRegistryRequest) returns (ListAutomationRegistryResponse);
   // Adds or replaces one registry entry. Every write of a registry appends ONE new version, recorded, audited and sealed in one
-  // transaction as the ledger kind automation_registry, or nothing happens. expected_version is the version the admin saw: a stale
-  // value is ABORTED and writes nothing. Account type BOT takes class APP or AGENT; account type USER takes class BOT or AGENT; any
+  // transaction as the ledger kind automation_registry, or nothing happens. A save that leaves the registry as it stands appends no
+  // version and answers outcome UNCHANGED with the standing version; one that appends a version answers CHANGED. expected_version is
+  // the version the admin saw: a stale value is ABORTED and writes nothing. Account type BOT takes class APP or AGENT; account type USER takes class BOT or AGENT; any
   // other pair is INVALID_ARGUMENT ERR_AUTOMATION_CLASS_TYPE_MISMATCH. With identity sealing off a USER entry is refused with
   // FAILED_PRECONDITION ERR_IDENTITY_SEALING_OFF and nothing is stored (a person cannot be held as a digest then). Org admin only: a
   // support grant and an API key are refused.
@@ -228,7 +229,8 @@ service EvidenceService {
   // Removes one entry as a new version. Same authorization and semantics as SaveAutomationEntry.
   rpc RemoveAutomationEntry(RemoveAutomationEntryRequest) returns (RemoveAutomationEntryResponse);
   // Adds or replaces one owner (a person) as a new version of the owner registry. With identity sealing off it is refused with
-  // FAILED_PRECONDITION ERR_IDENTITY_SEALING_OFF and nothing is stored. Same authorization as SaveAutomationEntry.
+  // FAILED_PRECONDITION ERR_IDENTITY_SEALING_OFF and nothing is stored. The outcome is stated as on SaveAutomationEntry. Same
+  // authorization as SaveAutomationEntry.
   rpc SaveAutomationOwner(SaveAutomationOwnerRequest) returns (SaveAutomationOwnerResponse);
   // Removes one owner as a new version; the entries that become ownerless are named. Same authorization as SaveAutomationEntry.
   rpc RemoveAutomationOwner(RemoveAutomationOwnerRequest) returns (RemoveAutomationOwnerResponse);
@@ -1696,6 +1698,8 @@ message SaveAutomationEntryRequest {
 message SaveAutomationEntryResponse {
   AutomationEntry entry = 1;
   AutomationRegistryVersion version = 2;
+  // CHANGED (a new version) or UNCHANGED (the standing version); never UNSPECIFIED.
+  AutomationSaveOutcome outcome = 3;
 }
 
 message RemoveAutomationEntryRequest {
@@ -1718,6 +1722,8 @@ message SaveAutomationOwnerRequest {
 message SaveAutomationOwnerResponse {
   AutomationOwner owner = 1;
   AutomationRegistryVersion version = 2;
+  // CHANGED (a new version) or UNCHANGED (the standing version); never UNSPECIFIED.
+  AutomationSaveOutcome outcome = 3;
 }
 
 message RemoveAutomationOwnerRequest {
