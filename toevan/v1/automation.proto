@@ -260,6 +260,17 @@ message ApprovalFinding {
   ApprovalReasonCode code = 1;
 }
 
+// What the policy in force rests on (ApprovalPolicyService, approval_policy.proto). Declared here, beside the check result that
+// carries it, because approval_policy.proto imports this file.
+enum ApprovalPolicyBasis {
+  APPROVAL_POLICY_BASIS_UNSPECIFIED = 0;
+  // The organization saved a policy: the version in force is its own.
+  APPROVAL_POLICY_BASIS_SAVED = 1;
+  // The organization saved none: Toevan's compiled default is in force, version 0. A client says "no policy saved" from this value,
+  // never from the version string.
+  APPROVAL_POLICY_BASIS_NO_POLICY_SAVED = 2;
+}
+
 // One named check inside a scope.
 message ApprovalCheckItem {
   // The closed value "Toevan approval": the GitHub check-run name.
@@ -287,6 +298,9 @@ message ApprovalCheckItem {
   repeated ApprovalReasonCode findings_not_evaluated = 13;
   // Every cause, in precedence, whenever a requirement reads not judged (also when outcome does not).
   repeated ApprovalNotJudgedReason not_judged_causes = 14;
+  // What the policy in force rests on: a client says "no policy saved" from NO_POLICY_SAVED, never from policy_version.
+  // UNSPECIFIED: a server or run that predates it.
+  ApprovalPolicyBasis policy_basis = 15;
 }
 
 // The approval result for ONE scope of ONE head.
