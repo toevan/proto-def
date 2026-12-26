@@ -1,0 +1,339 @@
+syntax = "proto3";
+
+package toevan.v1;
+
+option go_package = "github.com/toevan/api-server/gen/toevan/v1;toevanv1";
+
+import "google/protobuf/timestamp.proto";
+import "toevan/v1/automation.proto";
+
+// ============================================
+// ApprovalPolicyService (L2 P-M3): an organization's own approval policy and its exemptions, kept as append-only versions.
+//
+// RULES, the same as automation.proto's. (1) Additive only. (2) NO PERSON IDENTIFIER: a person is an AutomationPersonRef, a digest
+// plus a state, never a login or a numeric GitHub id; the only login that crosses the wire is a GitHub Bot-type app's own [bot] login
+// and id, and the input-only owner login of DeclareApprovalExemptionRequest. (3) UNSPECIFIED is refused on every enum a writer
+// sends, never defaulted.
+//
+// Authorization: the reads (GetApprovalPolicy, ListApprovalPolicyVersions, ListApprovalExemptions) take a real member of org_id with
+// a governance role (admin, compliance, CISO) or the auditor; the writes (SaveApprovalPolicy, DeclareApprovalExemption,
+// RemoveApprovalExemption, ReconfirmApprovalExemption) take an org admin only. A support grant (any scope), an API key and a
+// non-member are refused, with the automation registries' codes. No platform role authorizes.
+//
+// Every write takes expected_version, the version the admin saw (0 only for an organization's first): a stale value is ABORTED
+// ERR_APPROVAL_POLICY_VERSION_STALE and writes nothing. Every write appends ONE new version or nothing.
+//
+// Until each serving change lands, every RPC is authorized, its request checked, and then answers UNIMPLEMENTED
+// ERR_APPROVAL_POLICY_NOT_IMPLEMENTED.
+// ============================================
+
+service ApprovalPolicyService {
+  // The policy in force now (version 0) or a named version: its basis, document and digest. With repository_id, that repository's
+  // tier and tier basis as well. An organization that saved no policy reads basis NO_POLICY_SAVED, version 0.
+  rpc GetApprovalPolicy(GetApprovalPolicyRequest) returns (GetApprovalPolicyResponse);
+  // The versions, newest first, at most 50, with no content: version, digest, what the version changed, when, by whom, sealed.
+  rpc ListApprovalPolicyVersions(ListApprovalPolicyVersionsRequest) returns (ListApprovalPolicyVersionsResponse);
+  // A new version of the rows, the default tier, the non-person flag and the repository tiers. The exemptions are carried forward
+  // unchanged.
+  rpc SaveApprovalPolicy(SaveApprovalPolicyRequest) returns (SaveApprovalPolicyResponse);
+  // Every exemption of the version in force, each with its state.
+  rpc ListApprovalExemptions(ListApprovalExemptionsRequest) returns (ListApprovalExemptionsResponse);
+  // Adds or replaces one exemption as a new version. The actor and the owner are resolved when it is saved.
+  rpc DeclareApprovalExemption(DeclareApprovalExemptionRequest) returns (DeclareApprovalExemptionResponse);
+  // Removes one exemption as a new version.
+  rpc RemoveApprovalExemption(RemoveApprovalExemptionRequest) returns (RemoveApprovalExemptionResponse);
+  // Re-confirms a STOPPED exemption as a new version that records the re-confirming admin.
+  rpc ReconfirmApprovalExemption(ReconfirmApprovalExemptionRequest) returns (ReconfirmApprovalExemptionResponse);
+}
+
+// ApprovalPolicyBasis, what the policy in force rests on, is declared in automation.proto (ApprovalCheckItem.policy_basis carries
+// it, and an import cannot run both ways).
+
+// A repository's tier: the row set it is judged under.
+enum ApprovalTier {
+  APPROVAL_TIER_UNSPECIFIED = 0;
+  APPROVAL_TIER_HIGH = 1;
+  APPROVAL_TIER_STANDARD = 2;
+  APPROVAL_TIER_LOW = 3;
+}
+
+// What a row's result does.
+enum ApprovalMode {
+  APPROVAL_MODE_UNSPECIFIED = 0;
+  // A finding is stated and nothing is held.
+  APPROVAL_MODE_ADVISORY = 1;
+  // A finding blocks.
+  APPROVAL_MODE_BLOCKING = 2;
+  // The result is recorded only; such a row requires nothing.
+  APPROVAL_MODE_RECORD_ONLY = 3;
+}
+
+// Where a repository's tier came from (the sealed tier_basis).
+enum ApprovalTierBasis {
+  APPROVAL_TIER_BASIS_UNSPECIFIED = 0;
+  // The policy's default tier: the repository has no tier of its own.
+  APPROVAL_TIER_BASIS_DEFAULT_TIER = 1;
+  // The repository's own tier in the policy.
+  APPROVAL_TIER_BASIS_REPOSITORY_TIER = 2;
+}
+
+// What a version changed.
+enum ApprovalPolicyChange {
+  APPROVAL_POLICY_CHANGE_UNSPECIFIED = 0;
+  APPROVAL_POLICY_CHANGE_POLICY_SAVED = 1;
+  APPROVAL_POLICY_CHANGE_EXEMPTION_DECLARED = 2;
+  APPROVAL_POLICY_CHANGE_EXEMPTION_REMOVED = 3;
+  APPROVAL_POLICY_CHANGE_EXEMPTION_RECONFIRMED = 4;
+}
+
+// An exemption's state.
+enum ApprovalExemptionState {
+  APPROVAL_EXEMPTION_STATE_UNSPECIFIED = 0;
+  // In force.
+  APPROVAL_EXEMPTION_STATE_ACTIVE = 1;
+  // A sealed stop: it never resumes by itself; an org admin re-confirms it as a new version.
+  APPROVAL_EXEMPTION_STATE_STOPPED = 2;
+  // A condition, not a stop: it does not apply while the cause stands.
+  APPROVAL_EXEMPTION_STATE_NOT_APPLYING = 3;
+}
+
+// Why an exemption stopped. The list is owned by the work that stops exemptions; additions are additive.
+enum ApprovalExemptionStopCause {
+  // Set only when the state is not STOPPED.
+  APPROVAL_EXEMPTION_STOP_CAUSE_UNSPECIFIED = 0;
+  APPROVAL_EXEMPTION_STOP_CAUSE_OWNER_LEFT_ORGANIZATION = 1;
+  APPROVAL_EXEMPTION_STOP_CAUSE_ENTRY_LOST_OWNER = 2;
+  APPROVAL_EXEMPTION_STOP_CAUSE_OWNER_ERASED = 3;
+  APPROVAL_EXEMPTION_STOP_CAUSE_OWNER_TEAM_REMOVED = 4;
+}
+
+// Why an exemption does not apply.
+enum ApprovalExemptionNotApplyingCause {
+  // Set only when the state is not NOT_APPLYING.
+  APPROVAL_EXEMPTION_NOT_APPLYING_CAUSE_UNSPECIFIED = 0;
+  // The owner's membership window is not active.
+  APPROVAL_EXEMPTION_NOT_APPLYING_CAUSE_MEMBERSHIP_WINDOW_INACTIVE = 1;
+  // A personal account: there is no organization.
+  APPROVAL_EXEMPTION_NOT_APPLYING_CAUSE_PERSONAL_ACCOUNT = 2;
+}
+
+// Who owns an exemption.
+enum ApprovalExemptionOwnerKind {
+  APPROVAL_EXEMPTION_OWNER_KIND_UNSPECIFIED = 0;
+  // The owner the agent registry names for the actor's entry.
+  APPROVAL_EXEMPTION_OWNER_KIND_REGISTRY_OWNER = 1;
+  // A team of the organization.
+  APPROVAL_EXEMPTION_OWNER_KIND_TEAM = 2;
+  // A person, held as a digest.
+  APPROVAL_EXEMPTION_OWNER_KIND_PERSON = 3;
+}
+
+// What a write did. Set on every successful write; UNSPECIFIED is never sent.
+enum ApprovalPolicyWriteOutcome {
+  APPROVAL_POLICY_WRITE_OUTCOME_UNSPECIFIED = 0;
+  // The write appended a new version. The response's version is the new one.
+  APPROVAL_POLICY_WRITE_OUTCOME_CHANGED = 1;
+  // The policy already stood as asked: no version was written. The response's version is the standing one.
+  APPROVAL_POLICY_WRITE_OUTCOME_UNCHANGED = 2;
+}
+
+// One row of the policy: what a change to a repository of tier, landing in environment, requires.
+message ApprovalPolicyCell {
+  ApprovalTier tier = 1;
+  DesignationEnvironment environment = 2;
+  // An approval by someone other than the change's own authors.
+  bool require_independent_approval = 3;
+  // An approval by a person.
+  bool require_human_approval = 4;
+  ApprovalMode mode = 5;
+}
+
+// One repository's own tier.
+message ApprovalRepositoryTier {
+  string repository_id = 1;
+  ApprovalTier tier = 2;
+}
+
+// The canonical document of a version.
+message ApprovalPolicyDocument {
+  // Exactly six: three tiers times two environments, each once.
+  repeated ApprovalPolicyCell cells = 1;
+  // The tier of a repository the policy names no tier for.
+  ApprovalTier default_tier = 2;
+  // Whether an approval that is not a person's counts as independent.
+  bool non_person_counts_as_independent = 3;
+  repeated ApprovalRepositoryTier repository_tiers = 4;
+}
+
+// The policy in force, or a named version of it.
+message ApprovalPolicyInForce {
+  ApprovalPolicyBasis basis = 1;
+  // 0 under NO_POLICY_SAVED.
+  int64 version = 2;
+  // The sealed name: "advisory-compiled@1" (no policy saved) or "org-policy@<n>".
+  string policy_version = 3;
+  // "sha256:<hex>".
+  string policy_sha256 = 4;
+  ApprovalPolicyDocument document = 5;
+  // Unset under NO_POLICY_SAVED.
+  google.protobuf.Timestamp saved_at = 6;
+  // The saving admin as a Toevan user id; empty under NO_POLICY_SAVED.
+  string saved_by_user_id = 7;
+  bool sealed = 8;
+  // Set only when the request named a repository: its tier and where that tier came from.
+  ApprovalTier repository_tier = 9;
+  ApprovalTierBasis repository_tier_basis = 10;
+}
+
+// One version in the history, without its content.
+message ApprovalPolicyVersionView {
+  int64 version = 1;
+  string policy_version = 2;
+  // "sha256:<hex>".
+  string policy_sha256 = 3;
+  ApprovalPolicyChange change = 4;
+  // The exemption the version declared, removed or re-confirmed; empty for POLICY_SAVED.
+  string exemption_id = 5;
+  google.protobuf.Timestamp created_at = 6;
+  // The admin as a Toevan user id.
+  string created_by_user_id = 7;
+  bool sealed = 8;
+}
+
+// The app, bot or agent an exemption lifts the check for, as the agent registry holds it (the AutomationEntry shape).
+message ApprovalExemptionActor {
+  // The agent registry entry, when the actor is one.
+  string entry_id = 1;
+  AutomationAccountType account_type = 2;
+  AutomationClass class = 3;
+  // account_type BOT only: the readable bot identity (login ends [bot], id above 0).
+  string bot_login = 4;
+  int64 bot_github_id = 5;
+  // account_type USER only: the person digest and state.
+  AutomationPersonRef person = 6;
+}
+
+// The owner of an exemption.
+message ApprovalExemptionOwner {
+  ApprovalExemptionOwnerKind kind = 1;
+  // kind TEAM only.
+  int64 team_id = 2;
+  string team_slug = 3;
+  // kind REGISTRY_OWNER or PERSON: the person digest and state.
+  AutomationPersonRef person = 4;
+}
+
+// One exemption.
+message ApprovalExemption {
+  string exemption_id = 1;
+  ApprovalExemptionActor actor = 2;
+  // The repositories it reaches, each named.
+  repeated string repository_ids = 3;
+  // The exact paths it reaches.
+  repeated string paths = 4;
+  // "sha256:<hex>" of the reason the admin gave. The reason's text is not on the wire: it waits on counsel (owner question O2).
+  string reason_sha256 = 5;
+  ApprovalExemptionOwner owner = 6;
+  // The version that declared it, and the version that last confirmed it (the declaring one until a re-confirmation).
+  int64 declared_in_version = 7;
+  int64 confirmed_in_version = 8;
+  ApprovalExemptionState state = 9;
+  // Set exactly when state is STOPPED.
+  ApprovalExemptionStopCause stop_cause = 10;
+  google.protobuf.Timestamp stopped_at = 11;
+  // Set exactly when state is NOT_APPLYING.
+  ApprovalExemptionNotApplyingCause not_applying_cause = 12;
+}
+
+message GetApprovalPolicyRequest {
+  string org_id = 1;
+  // 0 reads the policy in force now; otherwise the named version.
+  int64 version = 2;
+  // Optional: a repository of org_id whose tier and tier basis the response carries.
+  string repository_id = 3;
+}
+message GetApprovalPolicyResponse {
+  ApprovalPolicyInForce policy = 1;
+}
+
+message ListApprovalPolicyVersionsRequest {
+  string org_id = 1;
+}
+message ListApprovalPolicyVersionsResponse {
+  // Newest first, at most 50.
+  repeated ApprovalPolicyVersionView versions = 1;
+}
+
+message SaveApprovalPolicyRequest {
+  string org_id = 1;
+  // The version the admin saw; 0 only for an organization's first.
+  int64 expected_version = 2;
+  ApprovalPolicyDocument document = 3;
+}
+message SaveApprovalPolicyResponse {
+  ApprovalPolicyInForce policy = 1;
+  ApprovalPolicyVersionView version = 2;
+  // CHANGED (a new version) or UNCHANGED (the standing version); never UNSPECIFIED.
+  ApprovalPolicyWriteOutcome outcome = 3;
+}
+
+message ListApprovalExemptionsRequest {
+  string org_id = 1;
+}
+message ListApprovalExemptionsResponse {
+  repeated ApprovalExemption exemptions = 1;
+  // The version in force the exemptions belong to.
+  ApprovalPolicyVersionView version = 2;
+}
+
+message DeclareApprovalExemptionRequest {
+  string org_id = 1;
+  // The version the admin saw; 0 only for an organization's first.
+  int64 expected_version = 2;
+  // Empty adds, otherwise replaces.
+  string exemption_id = 3;
+  // The actor, in exactly one form: entry_id (an agent registry entry), or bot_login with bot_github_id (a Bot-type app).
+  string entry_id = 4;
+  string bot_login = 5;
+  int64 bot_github_id = 6;
+  // Each repository named; there is no organization-wide form.
+  repeated string repository_ids = 7;
+  // Exact paths.
+  repeated string paths = 8;
+  // Required.
+  ApprovalExemptionOwnerKind owner_kind = 9;
+  // owner_kind TEAM only.
+  int64 owner_team_id = 10;
+  // owner_kind PERSON only. INPUT ONLY: resolved, made into a digest and DISCARDED. Never echoed, audited, logged or sealed.
+  string input_owner_login = 11;
+  // The reason the admin gives has no field yet: its text waits on counsel (owner question O2). Only its digest will be held.
+}
+message DeclareApprovalExemptionResponse {
+  ApprovalExemption exemption = 1;
+  ApprovalPolicyVersionView version = 2;
+  // CHANGED (a new version) or UNCHANGED (the standing version); never UNSPECIFIED.
+  ApprovalPolicyWriteOutcome outcome = 3;
+}
+
+message RemoveApprovalExemptionRequest {
+  string org_id = 1;
+  int64 expected_version = 2;
+  string exemption_id = 3;
+}
+message RemoveApprovalExemptionResponse {
+  ApprovalPolicyVersionView version = 1;
+  // CHANGED (a new version); never UNSPECIFIED.
+  ApprovalPolicyWriteOutcome outcome = 2;
+}
+
+message ReconfirmApprovalExemptionRequest {
+  string org_id = 1;
+  int64 expected_version = 2;
+  string exemption_id = 3;
+}
+message ReconfirmApprovalExemptionResponse {
+  ApprovalExemption exemption = 1;
+  ApprovalPolicyVersionView version = 2;
+  // CHANGED (a new version); never UNSPECIFIED.
+  ApprovalPolicyWriteOutcome outcome = 3;
+}
