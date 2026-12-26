@@ -269,6 +269,9 @@ enum ApprovalPolicyBasis {
   // The organization saved none: Toevan's compiled default is in force, version 0. A client says "no policy saved" from this value,
   // never from the version string.
   APPROVAL_POLICY_BASIS_NO_POLICY_SAVED = 2;
+  // The policy in force could not be read, so no policy is named (policy_version and policy_sha256 are empty) and the run is not
+  // judged under any. Never read as UNSPECIFIED, and never as the compiled default.
+  APPROVAL_POLICY_BASIS_UNREAD = 3;
 }
 
 // One named check inside a scope.
