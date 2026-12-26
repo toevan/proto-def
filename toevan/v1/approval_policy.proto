@@ -23,7 +23,7 @@ import "toevan/v1/automation.proto";
 // Every write takes expected_version, the version the admin saw (0 only for an organization's first): a stale value is ABORTED
 // ERR_APPROVAL_POLICY_VERSION_STALE and writes nothing. Every write appends ONE new version or nothing.
 //
-// Until each serving change lands, every RPC is authorized, its request checked, and then answers UNIMPLEMENTED
+// Until each serving change lands, every RPC is authorized, the top-level ids of its request parsed, and then answers UNIMPLEMENTED
 // ERR_APPROVAL_POLICY_NOT_IMPLEMENTED.
 // ============================================
 
